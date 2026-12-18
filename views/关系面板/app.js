@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  var PLUGIN = "astrbot_plugin_relation_tag";
+  var PLUGIN = "astrbot_plugin_relationship";
   var API_PREFIX = "page";
   var HTTP_BASES = [
     "/api/v1/plugins/extensions/" + PLUGIN + "/page",

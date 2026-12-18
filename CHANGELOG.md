@@ -1,6 +1,42 @@
 # 更新日志
 
+<!--
+【给后续改这个仓库的 AI 看：渲染后用户看不到这段】
+
+每个版本的每条记录都必须让读者能从用户可见结果追溯到变更原因和设计取舍；新增功能也要写清需求，不用空泛的「增强沉浸感」「提高智能度」代替证据。
+- 一条只写一个可独立理解的行为变化，按「改动；原因：复现条件下的根因或明确需求；理由：为什么该方案能解决问题，以及刻意保留/限制了什么边界」组织。不要把无关模块、版本同步、打包过程或用户原话塞成一条。
+- 修复项写清旧行为何时发生、修复后有什么可观察差异；新增项写清触发入口、作用范围和默认行为；删除/收紧项写清被移除的行为及其影响对象。涉及配置时列出键名、默认值/范围和旧配置升级行为；涉及数据格式、持久化状态、隐私隔离、权限或跨插件接口时，写清数据来源、兼容/失败边界，不宣称未验证的能力。
+- 测试写在该版本独立的「测试」小节，记录实际运行的完整测试集及 RAN / FAIL / ERR；没跑的部分明确写出，不虚报通过。测试结果不写进功能条目。
+- 不写与本次更新无关的文字：不写版本对齐/同步发版说明、过程复盘或「本次整理 / 清理」等元信息。
+- README 与 metadata.yaml 的功能描述不写版本号（版本徽章、升级说明、更新节奏示例除外）；功能项不超过 20 字。只改与本次变更直接相关的文档段落。
+-->
+
 所有对用户可感知的变更都记录在这里。
+
+## v3.2.0
+
+这是一次破坏性改名：插件 ID、数据仓库名、数据文件名与内部标记全部从 relation_tag 改为 relationship。这是用户明确要求的后缀调整，上一版 v3.1.0 在改名前的仓库与发布包仍保留在 GitHub 历史里。
+
+### 改名清单
+
+- 插件 ID：astrbot_plugin_relation_tag → astrbot_plugin_relationship
+- 数据仓库：AshCond/astrbot_plugin_relation_tag → AshCond/astrbot_plugin_relationship（仓库改名）
+- 数据文件：relation_tag.json → relationship.json
+- 面板接口前缀：/astrbot_plugin_relation_tag/page → /astrbot_plugin_relationship/page
+- 前端 PLUGIN 常量、导出 WRITER_MARK、测试 PLUGIN_NAME、metadata / README / LICENSE 全部同步
+- 内部事件标记：relation_tag_scope / relation_tag_persona / relation_tag_handled → relationship_scope / relationship_persona / relationship_handled
+- 版本号：3.1.0 → 3.2.0
+
+### 迁移与兼容
+
+- 数据结构仍是 v5，内容一个字节不改；迁移只改文件名和目录名，不转换数据。
+- 本机装机时把旧路径的 relation_tag.json 复制为 relationship.json，配置同步改到新 ID，旧的 Zhalslar astrbot_plugin_relationship 插件已卸载，避免同 ID 冲突。
+- 旧 ID 的面板路径不再提供；浏览器打开面板时用新路径。
+- 数据仍在 plugin_data/ 下，本插件不生成任何备份；回退靠 GitHub 历史与发布包。
+
+### 测试
+
+RAN 37 / FAIL 0 / ERR 0（with_web_api 开、关各一轮）。
 
 ## v3.1.0
 

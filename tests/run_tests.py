@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""relation_tag v3.0.8 自测：不依赖 pytest，带内存里的 AstrBot 假模块。"""
+"""relationship v3.0.8 自测：不依赖 pytest，带内存里的 AstrBot 假模块。"""
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
-PLUGIN_NAME = "astrbot_plugin_relation_tag"
+PLUGIN_NAME = "astrbot_plugin_relationship"
 PAGE = "/" + PLUGIN_NAME + "/page"
 
 _PASSED = 0
@@ -379,17 +379,17 @@ def install_stubs(data_root, with_web_api):
 
 
 def load_plugin_module():
-    package = types.ModuleType("relation_tag_pkg")
+    package = types.ModuleType("relationship_pkg")
     package.__path__ = [str(PLUGIN_DIR)]
-    sys.modules["relation_tag_pkg"] = package
+    sys.modules["relationship_pkg"] = package
     import importlib
 
-    return importlib.import_module("relation_tag_pkg.main")
+    return importlib.import_module("relationship_pkg.main")
 
 
 def _purge():
     for name in list(sys.modules):
-        if name == "quart" or name.startswith("astrbot") or name.startswith("relation_tag_pkg"):
+        if name == "quart" or name.startswith("astrbot") or name.startswith("relationship_pkg"):
             sys.modules.pop(name, None)
 
 
@@ -482,7 +482,7 @@ async def run(with_web_api: bool) -> bool:
     _ERR = 0
     _FAIL_NAMES.clear()
 
-    tmpdir = tempfile.mkdtemp(prefix="relation_tag_test_")
+    tmpdir = tempfile.mkdtemp(prefix="relationship_test_")
     data_root = Path(tmpdir)
     install_stubs(data_root, with_web_api)
     main = load_plugin_module()
@@ -898,7 +898,7 @@ async def run(with_web_api: bool) -> bool:
         set_method("GET")
         set_query()
         payload, _code = await call_route(ctx, PAGE + "/meta")
-        eq(payload["data"]["plugin_version"], "3.1.0")
+        eq(payload["data"]["plugin_version"], "3.2.0")
         eq(payload["data"]["data_version"], 5)
         eq(payload["data"]["load_error"], "")
         payload, _code = await call_route(ctx, PAGE + "/events")
@@ -1044,7 +1044,7 @@ async def run(with_web_api: bool) -> bool:
     async def t_version():
         eq(main.DATA_VERSION, 5)
         eq(plugin.DATA_VERSION_LABEL, 5)
-        eq(plugin.version, "3.1.0")
+        eq(plugin.version, "3.2.0")
 
     async def t_no_backup():
         folder = plugin.data_file.parent
@@ -1106,7 +1106,7 @@ async def run(with_web_api: bool) -> bool:
         eq(plugin.read_scope("persona-id:x", "77701"), "unresolved")
         eq(plugin.note_of("persona-id:x", "77701"), "未解析备注")
         ev = FakeEvent(sender="77701")
-        ev.set_extra("relation_tag_scope", "persona-id:x")
+        ev.set_extra("relationship_scope", "persona-id:x")
         profile, note, _label, _layer, _scope, _uid = plugin.effective_profile(ev)
         truthy(profile is not None)
         eq(profile.get("primary"), "恋人")

@@ -1,6 +1,6 @@
-"""把 relation_tag 的关系数据导出成 proactive_social 认的 state.json。
+"""把 relationship 的关系数据导出成 proactive_social 认的 state.json。
 
-方向是单向的：relation_tag 写，AS 只读。AS 的 social/core_bridge.py 认死两个路径
+方向是单向的：relationship 写，AS 只读。AS 的 social/core_bridge.py 认死两个路径
 （plugin_data/humanoid_core/state.json 与 plugin_data/astrbot_plugin_humanoid_life/state.json），
 没有推送入口，所以要「主动找 AS」只能由这边把文件按它的契约摆好。
 
@@ -35,7 +35,7 @@ CONTRACT_EXPECTED_CAPABILITIES: List[str] = [
     "identity",
     "outfit",
 ]
-WRITER_MARK = "astrbot_plugin_relation_tag"
+WRITER_MARK = "astrbot_plugin_relationship"
 
 # 插件自报的路径（相对 plugin_data/）。优先用 Humanoid Core 本体的标准目录名，
 # AS 两个都认，但这个才是 HC 用 StarTools.get_data_dir 拿到的那个。
@@ -141,7 +141,7 @@ class CoreStateExporter:
         return payload
 
     def _self_contract(self, now: int) -> Dict[str, Any]:
-        """本体状态这一块 relation_tag 没有话语权，给一组中性值把契约撑住即可。
+        """本体状态这一块 relationship 没有话语权，给一组中性值把契约撑住即可。
 
         真正的心跳、睡眠、饥饿归 Humanoid Core 管；这边只要保证 AS 读到的是
         「形状对、没过期」的文件，users 里的关系数据才会被采用。

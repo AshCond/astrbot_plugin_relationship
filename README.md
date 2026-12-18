@@ -218,7 +218,7 @@ v3.1.0 是实用性升级与面板改版：用户页支持实时搜索、分页�
 
 观感：毛玻璃容器、低饱和渐变、字为主；极光背景缓慢漂移，导航有滑动指示条，卡片交错浮起，数字滚动、进度条和 14 天趋势条生长，支持深浅主题切换（只存 sessionStorage，不写 localStorage）。每次进入放 4 秒开场（3.6 秒保持 + 0.4 秒淡出），点一下可跳过；全部动画在 `prefers-reduced-motion` 下关闭。
 
-面板共 19 个接口，都挂在 `/api/v1/plugins/extensions/astrbot_plugin_relation_tag/page/` 下。`panel_token` 留空沿用登录态，填了要求请求头带 `X-Rel-Token`。
+面板共 19 个接口，都挂在 `/api/v1/plugins/extensions/astrbot_plugin_relationship/page/` 下。`panel_token` 留空沿用登录态，填了要求请求头带 `X-Rel-Token`。
 
 ## 导出给下游插件
 
@@ -232,7 +232,7 @@ v3.1.0 是实用性升级与面板改版：用户页支持实时搜索、分页�
 
 ## 数据与存储
 
-文件：`plugin_data/astrbot_plugin_relation_tag/relation_tag.json`
+文件：`plugin_data/astrbot_plugin_relationship/relationship.json`
 
     {
       "v": 5,
@@ -257,7 +257,7 @@ v3.1.0 是实用性升级与面板改版：用户页支持实时搜索、分页�
 - 写入是原子的：.tmp → fsync → os.replace
 - 互动统计、好感、事件在内存里累积，最多 5 秒后自动落盘；插件停止前再强制写一次，正常重启不丢，断电或强杀最多丢最后 5 秒
 - 文件损坏时进入只读模式：原文件一个字节不动，拒绝一切保存，面板和指令都会提示原因；不生成 .bad.json / .unknown.json 之类的备份。修好文件后重启即可恢复写入
-- 只升不降：3.x 写的是 v5（profiles / legacy / meta / pending），2.6.2 只认 v4（relations / meta / pending）。装过 3.x 再退回 2.6.2 会读不到新结构、从空数据启动并覆盖，升级前请先复制一份 relation_tag.json
+- 只升不降：3.x 写的是 v5（profiles / legacy / meta / pending），2.6.2 只认 v4（relations / meta / pending）。装过 3.x 再退回 2.6.2 会读不到新结构、从空数据启动并覆盖，升级前请先复制一份 relationship.json
 - 历史留 60 条/人，事件 300 条，统计 90 天
 
 ## 配置项
@@ -312,7 +312,7 @@ v3.1.0 是实用性升级与面板改版：用户页支持实时搜索、分页�
 
 ## 注意事项
 
-**升级前先自己复制一份数据。** 3.x 写的是 v5，2.6.2 只认 v4。装过 3.x 再退回旧版，旧版读不到新结构、会从空数据启动并覆盖。插件本身不生成任何备份（`.bak` / `.bad` 一律不写），要回退只能靠你自己留的 `plugin_data/astrbot_plugin_relation_tag/relation_tag.json`。
+**升级前先自己复制一份数据。** 3.x 写的是 v5，2.6.2 只认 v4。装过 3.x 再退回旧版，旧版读不到新结构、会从空数据启动并覆盖。插件本身不生成任何备份（`.bak` / `.bad` 一律不写），要回退只能靠你自己留的 `plugin_data/astrbot_plugin_relationship/relationship.json`。
 
 **数据文件损坏时插件只读。** 原文件一个字节都不动，拒绝一切保存，面板和指令都会提示「已停止写入」。修好文件后重启插件即可恢复；不要删掉重来，那会把还能救的内容一起扔掉。
 
@@ -328,7 +328,7 @@ v3.1.0 是实用性升级与面板改版：用户页支持实时搜索、分页�
 
 ## 安装
 
-把 astrbot_plugin_relation_tag 放进 AstrBot 的 data/plugins/ 下，重启或重载。
+把 astrbot_plugin_relationship 放进 AstrBot 的 data/plugins/ 下，重启或重载。
 
 依赖只有 AstrBot 本体（>=4.0.0），不用额外装包。4.30 专属适配（Python 3.12、metadata views、4.30 工具提示词变化）由后续版本处理；本版在 4.29.4 上自测。
 

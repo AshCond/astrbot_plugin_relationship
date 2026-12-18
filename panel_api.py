@@ -47,7 +47,7 @@ from .relcore import (
 )
 from .relexport import CONTRACT_STALE_SECONDS
 
-PAGE_API_PREFIX = "/astrbot_plugin_relation_tag/page"
+PAGE_API_PREFIX = "/astrbot_plugin_relationship/page"
 
 USERS_DEFAULT_LIMIT = 24
 USERS_MAX_LIMIT = 200
