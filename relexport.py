@@ -1,7 +1,7 @@
-"""把 relation_tag 的关系数据导出成 autonomous_social 认的 state.json。
+"""把 relation_tag 的关系数据导出成 proactive_social 认的 state.json。
 
 方向是单向的：relation_tag 写，AS 只读。AS 的 social/core_bridge.py 认死两个路径
-（plugin_data/humanoid_core/state.json 与 plugin_data/astrbot_plugin_humanoid_core/state.json），
+（plugin_data/humanoid_core/state.json 与 plugin_data/astrbot_plugin_humanoid_life/state.json），
 没有推送入口，所以要「主动找 AS」只能由这边把文件按它的契约摆好。
 
 三条硬规矩（照抄 core_bridge 的实现，不是猜的）：
@@ -39,17 +39,17 @@ WRITER_MARK = "astrbot_plugin_relation_tag"
 
 # 插件自报的路径（相对 plugin_data/）。优先用 Humanoid Core 本体的标准目录名，
 # AS 两个都认，但这个才是 HC 用 StarTools.get_data_dir 拿到的那个。
-#: autonomous_social 的读取顺序（core_bridge._STATE_FILENAMES，取第一个存在的）。
+#: proactive_social 的读取顺序（core_bridge._STATE_FILENAMES，取第一个存在的）。
 #: 注意它把人形核心本体那个目录排在前面 —— 本插件默认写的是第二个，
 #: 所以 HC 在跑的时候，我们写的文件它根本不会读。
 AS_READ_ORDER: Tuple[str, ...] = (
     "humanoid_core/state.json",
-    "astrbot_plugin_humanoid_core/state.json",
+    "astrbot_plugin_humanoid_life/state.json",
 )
 
 #: 本插件默认写到哪个文件。挑第二个的理由：第一个是 Humanoid Core 本体的地盘，
 #: 抢它等于把对方 5000 多人的状态覆盖掉。宁可写个「没人读」的文件，也不砸别人。
-DEFAULT_TARGET = "astrbot_plugin_humanoid_core/state.json"
+DEFAULT_TARGET = "astrbot_plugin_humanoid_life/state.json"
 ALT_TARGET = "humanoid_core/state.json"
 
 # 关系类别 -> 好感度基础值（只用于 base_affection 这个字段，主分数在 relcore 里算）
@@ -287,11 +287,11 @@ class CoreStateExporter:
         return self.build()
 
     def read_path(self) -> Path:
-        """autonomous_social 实际会读的那个文件。
+        """proactive_social 实际会读的那个文件。
 
         core_bridge._resolve_path() 的逻辑很硬：按 _STATE_FILENAMES 的顺序取**第一个
         存在的**。所以只要 Humanoid Core 本体在写 humanoid_core/state.json，
-        这边写 astrbot_plugin_humanoid_core/state.json 就是写了个没人看的文件。
+        这边写 astrbot_plugin_humanoid_life/state.json 就是写了个没人看的文件。
         这不是本插件的 bug，是对方的选择顺序——但必须在面板上说出来，
         否则用户会以为导出已经生效。
         """

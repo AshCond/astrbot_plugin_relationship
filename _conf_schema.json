@@ -146,21 +146,21 @@
     "default": ""
   },
   "export_to_social": {
-    "description": "向 autonomous_social 导出关系",
-    "hint": "开启后把关系写成 autonomous_social 能读的 state.json，并每 20 分钟心跳一次。注意：AS 按顺序找 humanoid_core/state.json、astrbot_plugin_humanoid_core/state.json，取第一个存在的；装了 Humanoid Core 本体时它占着前一个，本插件的导出就不会被读到（面板「总览」会如实标出来）。默认关：抢文件的代价远大于晚一点接上。",
+    "description": "向 proactive_social 导出关系",
+    "hint": "开启后把关系写成 proactive_social 能读的 state.json，并每 20 分钟心跳一次。注意：AS 按顺序找 humanoid_core/state.json、astrbot_plugin_humanoid_life/state.json，取第一个存在的；装了 Humanoid Core 本体时它占着前一个，本插件的导出就不会被读到（面板「总览」会如实标出来）。默认关：抢文件的代价远大于晚一点接上。",
     "type": "bool",
     "default": false
   },
   "export_interval_min": {
     "description": "导出心跳间隔（分钟）",
-    "hint": "autonomous_social 那边超过 45 分钟没看到新文件就把内容当过期清空，所以要定期刷新。默认 20 分钟，别调到 45 以上。",
+    "hint": "proactive_social 那边超过 45 分钟没看到新文件就把内容当过期清空，所以要定期刷新。默认 20 分钟，别调到 45 以上。",
     "type": "int",
     "default": 20
   },
   "export_target_path": {
     "description": "导出目标文件",
-    "hint": "相对 plugin_data/ 的路径，默认 astrbot_plugin_humanoid_core/state.json。humanoid_core/state.json 是 Humanoid Core 本体的全量状态，本插件会拒绝写它（覆盖别人的状态不可接受）。",
+    "hint": "相对 plugin_data/ 的路径，默认 astrbot_plugin_humanoid_life/state.json。humanoid_core/state.json 是 Humanoid Core 本体的全量状态，本插件会拒绝写它（覆盖别人的状态不可接受）。",
     "type": "string",
-    "default": "astrbot_plugin_humanoid_core/state.json"
+    "default": "astrbot_plugin_humanoid_life/state.json"
   }
 }
