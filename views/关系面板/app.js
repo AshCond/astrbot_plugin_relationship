@@ -1,8 +1,8 @@
-/* 关系识别面板 —— 人格 / 用户 / 关系库 / 旧数据 */
+/* 关系档案面板 —— 人格 / 用户 / 关系库 / 旧数据 */
 (function () {
   "use strict";
 
-  var PLUGIN = "astrbot_plugin_user_tag";
+  var PLUGIN = "astrbot_plugin_relation_tag";
   var API_PREFIX = "page";
   var HTTP_BASES = [
     "/api/v1/plugins/extensions/" + PLUGIN + "/page",

@@ -349,13 +349,13 @@ def _once_per_message(func):
     @functools.wraps(func)
     async def wrapper(self, event, *args, **kwargs):
         try:
-            if event.get_extra("user_tag_handled"):
+            if event.get_extra("relation_tag_handled"):
                 return
         except Exception:
             pass
         async for item in func(self, event, *args, **kwargs):
             try:
-                event.set_extra("user_tag_handled", True)
+                event.set_extra("relation_tag_handled", True)
             except Exception:
                 pass
             yield item
@@ -394,7 +394,7 @@ class UserTagPlugin(Star):
             Path(get_astrbot_data_path())
             / "plugin_data"
             / self.name
-            / "user_tag.json"
+            / "relation_tag.json"
         )
         self.core = RelCore(self)
         self.exporter = CoreStateExporter(self)
@@ -714,7 +714,7 @@ class UserTagPlugin(Star):
 
     def get_scope_key(self, event: AstrMessageEvent) -> str:
         try:
-            scope = event.get_extra("user_tag_scope")
+            scope = event.get_extra("relation_tag_scope")
             if scope:
                 return str(scope)
         except Exception:
@@ -723,7 +723,7 @@ class UserTagPlugin(Star):
 
     def persona_ref(self, event: AstrMessageEvent) -> Dict[str, Any]:
         try:
-            ref = event.get_extra("user_tag_persona")
+            ref = event.get_extra("relation_tag_persona")
             return ref if isinstance(ref, dict) else {}
         except Exception:
             return {}
@@ -732,7 +732,7 @@ class UserTagPlugin(Star):
         if event is None:
             return UNRESOLVED_SCOPE
         try:
-            cached = event.get_extra("user_tag_scope")
+            cached = event.get_extra("relation_tag_scope")
             if cached and not refresh:
                 return str(cached)
         except Exception:
@@ -740,8 +740,8 @@ class UserTagPlugin(Star):
         umo = self.umo_of(event)
         ref = await self.personas.resolve(umo, refresh=refresh)
         try:
-            event.set_extra("user_tag_scope", ref.key)
-            event.set_extra("user_tag_persona", ref.to_dict())
+            event.set_extra("relation_tag_scope", ref.key)
+            event.set_extra("relation_tag_persona", ref.to_dict())
         except Exception:
             pass
         await self.ensure_legacy_copy(ref.key, self.get_bot_id(event), str(event.get_sender_id()))
@@ -1243,7 +1243,7 @@ class UserTagPlugin(Star):
     def overview_text(self) -> str:
         rp_total = sum(1 for _name, (_cat, rp, _core) in RELATIONS.items() if rp)
         lines = [
-            f"【关系识别】预设关系 {len(RELATIONS)} 种（其中 {rp_total} 条为角色扮演向），"
+            f"【关系档案】预设关系 {len(RELATIONS)} 种（其中 {rp_total} 条为角色扮演向），"
             f"共 {len(CATEGORY_BLURBS)} 类",
             "常用：" + "、".join(POPULAR[:12]),
             "",
@@ -2201,7 +2201,7 @@ class UserTagPlugin(Star):
             except Exception:
                 pass
 
-    version = "3.0.6"
+    version = "3.0.8"
     DATA_VERSION_LABEL = 5
 
     def log_warn(self, message: str) -> None:
