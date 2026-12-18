@@ -898,7 +898,7 @@ async def run(with_web_api: bool) -> bool:
         set_method("GET")
         set_query()
         payload, _code = await call_route(ctx, PAGE + "/meta")
-        eq(payload["data"]["plugin_version"], "3.0.8")
+        eq(payload["data"]["plugin_version"], "3.1.0")
         eq(payload["data"]["data_version"], 5)
         eq(payload["data"]["load_error"], "")
         payload, _code = await call_route(ctx, PAGE + "/events")
@@ -972,6 +972,33 @@ async def run(with_web_api: bool) -> bool:
         eq(plugin.legacy["bot1"]["10001"]["relation"], "恋人")
         eq(plugin.data[scope]["10001"], "恋人")
 
+    async def t_panel_upgrades():
+        set_method("GET")
+        set_query(limit=2, page=1)
+        payload, _code = await call_route(ctx, PAGE + "/users")
+        data = payload["data"]
+        truthy(data["total"] >= 2)
+        truthy(len(data["items"]) <= 2)
+        truthy(data["pages"] >= 1)
+
+        set_method("POST")
+        set_body({"scope": scope, "uid": "10008", "umo": "aiocqhttp:GroupMessage:90001", "relation": "恋人"})
+        payload, _code = await call_route(ctx, PAGE + "/group-set")
+        truthy(payload["data"]["saved"])
+        set_method("GET")
+        set_query(scope=scope, uid="10008")
+        payload, _code = await call_route(ctx, PAGE + "/user")
+        truthy(any(g["umo"] == "aiocqhttp:GroupMessage:90001" and g["relation"] == "恋人" for g in payload["data"]["groups"]))
+
+        set_method("POST")
+        set_body({"scope": scope, "uid": "10008", "umo": "aiocqhttp:GroupMessage:90001", "relation": ""})
+        payload, _code = await call_route(ctx, PAGE + "/group-set")
+        truthy(payload["data"]["saved"])
+        set_method("GET")
+        set_query(scope=scope, uid="10008")
+        payload, _code = await call_route(ctx, PAGE + "/user")
+        truthy(not any(g["umo"] == "aiocqhttp:GroupMessage:90001" for g in payload["data"]["groups"]))
+
     async def t_frontend():
         html = (PLUGIN_DIR / "views" / "关系面板" / "index.html").read_text(encoding="utf-8")
         truthy("bridge-sdk" not in html.lower())
@@ -990,11 +1017,34 @@ async def run(with_web_api: bool) -> bool:
         boot = js.split("function applyBootstrap(data) {", 1)[1].split("function applyBootstrapError", 1)[0]
         truthy("renderNav();" in boot, "meta 到达后要重绘导航")
         truthy(boot.index("state.meta = data.meta;") < boot.index("renderNav();"), "重绘必须在拿到 meta 之后")
+        css = (PLUGIN_DIR / "views" / "关系面板" / "app.css").read_text(encoding="utf-8")
+        truthy('data-theme="paper"' in css)
+        truthy("prefers-reduced-motion" in css)
+        truthy("view-in" in css)
+        truthy("trendRise" in css)
+        truthy("barGrow" in css)
+        truthy('id="modal"' in html)
+        truthy('id="roBanner"' in html)
+        truthy('id="btnTheme"' in html)
+        for token in (
+            'data-action="users-page"',
+            'id="userSearch"',
+            'data-action="toggle-new-user"',
+            'data-action="add-group"',
+            'data-action="clear-group"',
+            'data-action="export-preview"',
+            'data-action="lib-cat"',
+            'data-core-count="core"',
+            "animateNumbers",
+            "applyTheme",
+            "markDirty",
+        ):
+            truthy(token in js, token)
 
     async def t_version():
         eq(main.DATA_VERSION, 5)
         eq(plugin.DATA_VERSION_LABEL, 5)
-        eq(plugin.version, "3.0.8")
+        eq(plugin.version, "3.1.0")
 
     async def t_no_backup():
         folder = plugin.data_file.parent
@@ -1103,6 +1153,7 @@ async def run(with_web_api: bool) -> bool:
         ("read-only on corrupt data", t_read_only),
         ("debounced save", t_debounce),
         ("unresolved read fallback", t_unresolved_fallback),
+        ("panel upgrades pagination/group", t_panel_upgrades),
         ("frontend intro/nav", t_frontend),
         ("version constants", t_version),
         ("corrupt file keeps original, no backup", t_no_backup),

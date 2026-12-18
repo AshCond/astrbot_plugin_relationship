@@ -569,6 +569,8 @@ class PanelApi:
             "group", scope, uid,
             f"{umo} 群内关系改为 {relation or '（跟随全局）'}",
         )
+        if ok:
+            plugin.schedule_export()
         return _ok({"saved": bool(ok), "umo": umo, "relation": relation})
 
     async def legacy_copy(self):

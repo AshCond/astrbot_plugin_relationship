@@ -10,6 +10,7 @@
   ];
   var INTRO_HOLD = 3600;
   var INTRO_FADE = 400;
+  var THEME_KEY = "rel_panel_theme";
 
   var NAV = [
     { id: "overview", label: "总览" },
@@ -18,6 +19,13 @@
     { id: "library", label: "关系库" },
     { id: "legacy", label: "旧数据" }
   ];
+  var ICONS = {
+    overview: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg>',
+    personas: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>',
+    users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5"/><path d="M16 5.5a3.5 3.5 0 0 1 0 7"/><path d="M17.5 14.5c2.3.7 4 2.4 4 5.5"/></svg>',
+    library: '<svg viewBox="0 0 24 24"><path d="M4 5h6v14H4zM14 5h6v14h-6z"/><path d="M7 2v2M17 2v2"/></svg>',
+    legacy: '<svg viewBox="0 0 24 24"><path d="M3 7h18v13H3z"/><path d="M8 7V4h8v3"/><path d="M3 12h18"/></svg>'
+  };
   var TITLES = {
     overview: "总览",
     personas: "人格",
@@ -49,6 +57,8 @@
     q: "",
     cat: "",
     sort: "recent",
+    page: 1,
+    pageSize: 24,
     meta: null,
     presets: null,
     personas: null,
@@ -65,12 +75,16 @@
     libraryUsers: [],
     libraryQ: "",
     libraryCat: "",
+    pickedPreset: "",
     token: 0,
     previewToken: 0,
     revealed: false,
     applied: false,
     previewTimer: 0,
-    toastTimer: 0
+    searchTimer: 0,
+    toastTimer: 0,
+    dirty: false,
+    theme: "mist"
   };
 
   /* ---------------- 工具 ---------------- */
@@ -106,6 +120,10 @@
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
 
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
   function setStatus(text, cls) {
     var n = $("navStatus");
     if (!n) return;
@@ -132,8 +150,89 @@
     node.hidden = false;
     node.className = "toast" + (bad ? " bad" : "");
     node.textContent = text;
+    void node.offsetWidth;
+    node.classList.add("show");
     clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(function () { node.hidden = true; }, 2600);
+    state.toastTimer = setTimeout(function () {
+      node.classList.remove("show");
+      setTimeout(function () { if (!node.classList.contains("show")) node.hidden = true; }, 220);
+    }, 2600);
+  }
+
+  function openModal(title, body) {
+    var modal = $("modal");
+    if (!modal) return;
+    var t = $("modalTitle");
+    var b = $("modalBody");
+    if (t) t.textContent = title || "";
+    if (b) b.textContent = body || "";
+    modal.hidden = false;
+  }
+
+  function closeModal() {
+    var modal = $("modal");
+    if (modal) modal.hidden = true;
+  }
+
+  function setHtml(html) {
+    var view = $("view");
+    if (!view) return;
+    view.innerHTML = html;
+    view.classList.remove("view-in");
+    void view.offsetWidth;
+    view.classList.add("view-in");
+    animateNumbers();
+  }
+
+  function animateNumbers() {
+    var nodes = document.querySelectorAll("[data-count]");
+    Array.prototype.forEach.call(nodes, function (node) {
+      var target = num(node.getAttribute("data-count"));
+      if (reducedMotion()) {
+        node.textContent = String(target);
+        return;
+      }
+      var start = null;
+      var dur = 700;
+      function step(now) {
+        if (start === null) start = now;
+        var p = Math.min(1, (now - start) / dur);
+        var eased = 1 - Math.pow(1 - p, 3);
+        node.textContent = String(Math.round(target * eased));
+        if (p < 1) requestAnimationFrame(step);
+      }
+      node.textContent = "0";
+      requestAnimationFrame(step);
+    });
+  }
+
+  function markDirty() {
+    state.dirty = true;
+    updateDirtyUi();
+  }
+
+  function clearDirty() {
+    state.dirty = false;
+    updateDirtyUi();
+  }
+
+  function updateDirtyUi() {
+    var chip = $("dirtyChip");
+    if (chip) chip.hidden = !state.dirty;
+    var btn = document.querySelector('[data-action="save-profile"]');
+    if (btn) btn.classList.toggle("pulse", state.dirty);
+  }
+
+  function applyTheme(name) {
+    var theme = name === "paper" ? "paper" : "mist";
+    state.theme = theme;
+    document.documentElement.setAttribute("data-theme", theme);
+    var btn = $("btnTheme");
+    if (btn) {
+      btn.textContent = theme === "paper" ? "☾" : "☀";
+      btn.title = theme === "paper" ? "切换到深色" : "切换到浅色";
+    }
+    try { sessionStorage.setItem(THEME_KEY, theme); } catch (e) { /* 无存储也能用 */ }
   }
 
   function chips(values) {
@@ -301,13 +400,23 @@
     (state.presets.items || []).forEach(function (item) { state.presetMap[item.name] = item; });
     var version = $("navVer");
     if (version) {
-      version.textContent = "v" + (state.meta.plugin_version || "3.0.6") + " · data " + (state.meta.data_version || 5);
+      version.textContent = "v" + (state.meta.plugin_version || "3.1.0") + " · data " + (state.meta.data_version || 5);
     }
     if (!scopeList().some(function (item) { return item.key === state.scope; })) {
       state.scope = "";
     }
     fillScopeSelect();
     setStatus("已连接", "ok");
+    var ro = $("roBanner");
+    if (ro) {
+      if (state.meta.read_only) {
+        ro.hidden = false;
+        ro.textContent = "数据文件损坏，已进入只读模式：面板和指令都不会写入，原文件没有改动。修好文件后重启插件即可恢复。";
+      } else {
+        ro.hidden = true;
+        ro.textContent = "";
+      }
+    }
     if (state.meta.load_error) banner(state.meta.load_error, "warn");
     renderNav();
     route();
@@ -316,15 +425,12 @@
   function applyBootstrapError(error) {
     setStatus("连接失败", "bad");
     banner("面板接口没有连上：" + (error && error.message ? error.message : error) + "。请确认 AstrBot 仍在运行，并且 panel_enabled 没关。", "warn");
-    var view = $("view");
-    if (view) {
-      view.innerHTML = '<div class="empty"><strong>面板暂时读不到数据</strong>' +
-        "检查 AstrBot 是否在运行、插件是否加载成功，然后点左下角「重载」。" +
-        "</div>";
-    }
+    setHtml('<div class="empty"><strong>面板暂时读不到数据</strong>' +
+      "检查 AstrBot 是否在运行、插件是否加载成功，然后点左下角「重载」。</div>");
   }
 
   function reveal() {
+    if (state.revealed) return;
     state.revealed = true;
     document.body.classList.remove("booting");
     var app = $("app");
@@ -337,8 +443,17 @@
   }
 
   function startBoot() {
+    try {
+      var savedTheme = sessionStorage.getItem(THEME_KEY);
+      if (savedTheme) applyTheme(savedTheme);
+      else applyTheme("mist");
+    } catch (e) {
+      applyTheme("mist");
+    }
     bindGlobal();
     renderNav();
+    var intro = $("intro");
+    if (intro) intro.addEventListener("click", reveal);
     var bootData = null;
     var bootError = null;
     loadBootstrap().then(function (data) {
@@ -356,8 +471,7 @@
         applyBootstrapError(bootError);
       } else {
         setStatus("读取中", "");
-        var view = $("view");
-        if (view) view.innerHTML = '<div class="skeleton tall"></div>';
+        setHtml('<div class="skeleton tall"></div>');
         setTimeout(function () {
           if (bootData) applyBootstrap(bootData);
           else if (bootError) applyBootstrapError(bootError);
@@ -378,7 +492,8 @@
     NAV.forEach(function (item) {
       if (item.id === "legacy" && !legacyEnabled()) return;
       out.push('<button type="button" class="nav-item' + (state.view === item.id ? " on" : "") +
-        '" data-go="' + item.id + '"><span class="mark"></span>' + esc(item.label) + "</button>");
+        '" data-go="' + item.id + '"><span class="nav-ico" aria-hidden="true">' + (ICONS[item.id] || "") +
+        '</span><span class="nav-txt">' + esc(item.label) + "</span></button>");
     });
     box.innerHTML = out.join("");
   }
@@ -390,8 +505,16 @@
     });
   }
 
+  function confirmLeaveDirty() {
+    if (!state.dirty) return true;
+    if (!window.confirm("当前草稿还没保存，离开会丢掉改动，继续吗？")) return false;
+    clearDirty();
+    return true;
+  }
+
   function go(view) {
     if (!view) return;
+    if (state.view === "user" && view !== "user" && !confirmLeaveDirty()) return;
     state.view = view;
     if (view !== "user") {
       state.uid = "";
@@ -411,7 +534,7 @@
     if (hint) hint.textContent = HINTS[state.view] || "";
     var view = $("view");
     if (!view) return;
-    view.innerHTML = '<div class="skeleton tall"></div>';
+    setHtml('<div class="skeleton tall"></div>');
     if (!state.applied) return;
     try {
       if (state.view === "overview") await renderOverview(token);
@@ -423,8 +546,8 @@
     } catch (error) {
       if (token !== state.token) return;
       banner("读取失败：" + (error && error.message ? error.message : error), "warn");
-      view.innerHTML = '<div class="empty"><strong>这一页没读出来</strong>' +
-        "可以点「重载」再试，或者先回总览。</div>";
+      setHtml('<div class="empty"><strong>这一页没读出来</strong>' +
+        "可以点「重载」再试，或者先回总览。</div>");
     }
   }
 
@@ -432,7 +555,6 @@
   async function renderOverview(token) {
     var data = await api("overview");
     if (token !== state.token) return;
-    var view = $("view");
     var cats = data.categories || [];
     var maxCount = 1;
     cats.forEach(function (row) { maxCount = Math.max(maxCount, num(row.count)); });
@@ -441,7 +563,8 @@
     out.push(tile("档案", data.total_users, "条", "当前人格作用域下的全部用户"));
     out.push(tile("人格作用域", (data.scopes || []).length, "个", "有档案的人格"));
     out.push(tile("今日活跃", data.active_today, "人", "今天有互动的用户"));
-    out.push(tile("旧 BOT 桶", (data.legacy_bots || []).length, "个", "只复制，不删除"));
+    out.push(tile("旧 BOT 桶", (data.legacy_bots || []).length, "个",
+      "只复制，不删除" + (num(data.expiring) ? " · 已过期 " + num(data.expiring) : "")));
     out.push("</div>");
 
     out.push('<div class="split" style="margin-top:12px">');
@@ -451,10 +574,10 @@
       out.push('<div class="empty">还没有关系档案。去聊天里发「设置关系 恋人」，或者先去关系库挑一条。</div>');
     } else {
       out.push('<div class="bars">');
-      cats.forEach(function (row) {
+      cats.forEach(function (row, index) {
         var width = Math.max(2, Math.round(num(row.count) / maxCount * 100));
-        out.push('<div class="bar-row"><span>' + esc(row.name) + "</span>" +
-          '<div class="bar-track"><div class="bar-fill" style="width:' + width + '%"></div></div>' +
+        out.push('<div class="bar-row" style="--i:' + index + '"><span>' + esc(row.name) + "</span>" +
+          '<div class="bar-track"><div class="bar-fill" style="--w:' + width + '%"></div></div>' +
           '<span class="right faint">' + num(row.count) + "</span></div>");
       });
       out.push("</div>");
@@ -467,8 +590,9 @@
       out.push('<div class="faint small">还没有变更记录。</div>');
     } else {
       out.push('<div class="timeline">');
-      data.recent_events.forEach(function (row) {
-        out.push('<div class="event"><span class="time">' + esc(row.at_text || "—") + "</span>" +
+      data.recent_events.forEach(function (row, index) {
+        out.push('<div class="event" style="animation-delay:' + Math.min(index, 10) * 25 + 'ms"><span class="time">' +
+          esc(row.at_text || "—") + "</span>" +
           '<span class="what">' + esc(row.text || "") + "</span></div>");
       });
       out.push("</div>");
@@ -481,6 +605,7 @@
       (data.config && data.config.export_to_social ? "已开" : "未开") + '</span></div>');
     out.push(exportHtml(data.export || {}));
     out.push('<div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-action="export-run">立即写一次</button>' +
+      '<button class="btn quiet sm" type="button" data-action="export-preview">预览导出内容</button>' +
       '<span class="faint tiny">写不写由 AstrBot 插件配置决定</span></div>');
     out.push("</div>");
 
@@ -498,19 +623,19 @@
       out.push('<div class="card" style="margin-top:12px;--i:2"><div class="section-title"><h2>人格作用域</h2>' +
         '<button class="btn quiet sm" type="button" data-go="personas">全部</button></div><div class="grid three">');
       data.scopes.forEach(function (item) {
-        out.push('<div class="persona-card" data-action="use-scope" data-scope="' + esc(item.scope) + '">' +
+        out.push('<div class="card persona-card" data-action="use-scope" data-scope="' + esc(item.scope) + '">' +
           '<div class="key">' + esc(item.scope) + "</div>" +
           '<div class="name">' + esc(item.name) + "</div>" +
           '<div class="card-sub">' + num(item.count) + " 条档案</div></div>");
       });
       out.push("</div></div>");
     }
-    view.innerHTML = out.join("");
+    setHtml(out.join(""));
   }
 
   function tile(label, value, unit, foot) {
     return '<div class="card tile"><span class="label">' + esc(label) + '</span>' +
-      '<span class="num">' + num(value) + "<small>" + esc(unit) + "</small></span>" +
+      '<span class="num"><span data-count="' + num(value) + '">0</span><small>' + esc(unit) + "</small></span>" +
       '<span class="foot">' + esc(foot) + "</span></div>";
   }
 
@@ -536,12 +661,11 @@
     var data = result[0];
     var counts = {};
     (result[1].scopes || []).forEach(function (item) { counts[item.scope] = num(item.count); });
-    var view = $("view");
     var out = [];
     out.push('<div class="card" style="--i:0"><div class="section-title"><h2>AstrBot 人格</h2>' +
       '<span class="hint">关系档案按人格 id 分开</span></div><div class="grid three">');
-    (data.items || []).forEach(function (item) {
-      out.push('<div class="card persona-card" data-action="use-scope" data-scope="' + esc(item.key) + '">' +
+    (data.items || []).forEach(function (item, index) {
+      out.push('<div class="card persona-card" style="--i:' + Math.min(index, 10) + '" data-action="use-scope" data-scope="' + esc(item.key) + '">' +
         '<div class="key">' + esc(item.key) + "</div>" +
         '<div class="name">' + esc(item.name || item.persona_id) + "</div>" +
         '<div class="card-sub">' + esc(item.source || "人格") + " · " + (counts[item.key] || 0) + " 条档案</div>" +
@@ -573,26 +697,17 @@
       out.push("</div>");
     }
     out.push("</div>");
-    view.innerHTML = out.join("");
+    setHtml(out.join(""));
   }
 
   /* ---------------- 用户列表 ---------------- */
   async function renderUsers(token) {
-    var params = {
-      scope: state.scope,
-      q: state.q,
-      category: state.cat,
-      sort: state.sort,
-      limit: 100
-    };
-    var data = await api("users", params);
-    if (token !== state.token) return;
-    var view = $("view");
     var cats = (state.meta && state.meta.categories) || [];
     var out = [];
-    out.push('<form class="card filters" id="userFilters" style="--i:0">');
+    out.push('<div class="card filters-wrap" style="--i:0">');
+    out.push('<form class="filters" id="userFilters">');
     out.push('<label class="field grow"><span class="faint tiny">搜索</span>' +
-      '<input class="input" name="q" value="' + esc(state.q) + '" placeholder="QQ / 关系 / 备注">' +
+      '<input class="input" id="userSearch" name="q" value="' + esc(state.q) + '" placeholder="QQ / 关系 / 备注 / 核心" autocomplete="off">' +
       "</label>");
     out.push('<label class="field"><span class="faint tiny">分类</span><select class="select" name="category">' +
       '<option value="">全部分类</option>' +
@@ -608,41 +723,103 @@
       "</select></label>");
     out.push('<button class="btn primary" type="submit">筛选</button>');
     out.push("</form>");
+    out.push('<div class="row between" style="margin-top:10px"><span class="faint tiny">输入即筛选；点卡片查看完整档案</span>' +
+      '<button class="btn primary sm" type="button" data-action="toggle-new-user">＋ 新建档案</button></div>');
+    out.push('<div class="new-user" id="newUserPanel" hidden>' +
+      '<form class="inline" id="newUserForm">' +
+      '<label class="field grow"><span class="faint tiny">QQ</span>' +
+      '<input class="input" name="uid" placeholder="对方 QQ 号" autocomplete="off"></label>' +
+      '<label class="field grow"><span class="faint tiny">关系</span>' +
+      '<input class="input" name="relation" list="relOptionsNew" placeholder="恋人 / 朋友 / 自定义" autocomplete="off">' +
+      '<datalist id="relOptionsNew">' + presetOptionsHtml() + "</datalist></label>" +
+      '<label class="field grow"><span class="faint tiny">备注（可选）</span>' +
+      '<input class="input" name="note" placeholder="称呼或一句补充" autocomplete="off"></label>' +
+      '<button class="btn primary" type="submit">保存</button>' +
+      '<button class="btn quiet" type="button" data-action="toggle-new-user">取消</button>' +
+      "</form></div>");
+    out.push("</div>");
+    out.push('<div class="row between" style="margin:10px 2px 8px"><span class="faint small" id="userCount">读取中…</span>' +
+      '<button class="btn quiet sm" type="button" data-go="library">去关系库</button></div>');
+    out.push('<div id="userList"><div class="skeleton tall"></div></div>');
+    out.push('<div id="userPager" class="pager"></div>');
+    setHtml(out.join(""));
+    await loadUserList(token);
+  }
 
-    out.push('<div class="row between" style="margin:10px 2px 8px"><span class="faint small">' +
-      (state.scope ? ("人格：" + esc(scopeLabel(state.scope)) + " · ") : "全部人格 · ") +
-      "共 " + num(data.total) + " 条" +
-      (num(data.total) > (data.items || []).length ? "，当前只显示前 " + (data.items || []).length + " 条" : "") +
-      '</span><button class="btn quiet sm" type="button" data-go="library">去关系库</button></div>');
+  function presetOptionsHtml() {
+    return (state.presets && state.presets.items || []).map(function (item) {
+      return '<option value="' + esc(item.name) + '"></option>';
+    }).join("");
+  }
 
-    if (!(data.items || []).length) {
-      out.push('<div class="empty"><strong>没有匹配的关系档案</strong>' +
-        "换个搜索词，或者去聊天里发「设置关系 恋人」。<br>也可以在「关系库」挑一条，现场拼好再保存。</div>");
-    } else {
-      out.push('<div class="grid two">');
-      data.items.forEach(function (row, index) {
-        var traits = (row.traits || []).slice(0, 3);
-        var dials = "距离" + (row.distance || "有界") + " · 张力" + (row.tension || "稳") +
-          " · 主动" + (row.initiative || "中") + " · 占有" + (row.possessiveness || "中");
-        out.push('<div class="card user-card" style="--i:' + Math.min(index, 12) + '" data-action="open-user" data-scope="' +
-          esc(row.scope) + '" data-uid="' + esc(row.uid) + '">');
-        out.push('<div class="row between"><span class="uid">QQ ' + esc(row.uid) + "</span>" +
-          '<span class="chip ' + (row.expired ? "bad" : "accent") + '">' + esc(row.scope_name || scopeLabel(row.scope)) + "</span></div>");
-        out.push('<div class="rel">' + esc(row.relation || "") + "</div>");
-        out.push('<div class="row" style="margin-top:6px">' +
-          '<span class="chip">' + esc(row.category || "自定义") + "</span>" +
-          (row.roleplay ? '<span class="chip warm">演绎向</span>' : "") +
-          (row.has_public ? '<span class="chip">有公开层</span>' : "") +
-          (row.note ? '<span class="chip">备注 ' + esc(row.note) + "</span>" : "") +
-          "</div>");
-        if (traits.length) out.push('<div class="row" style="margin-top:6px">' + chips(traits) + "</div>");
-        out.push('<div class="meta">' + esc(dials) + "</div>");
-        out.push('<div class="preview">' + esc(row.core || "") + "</div>");
-        out.push("</div>");
-      });
-      out.push("</div>");
+  async function loadUserList(token) {
+    if (token != null && token !== state.token) return;
+    var data = await api("users", {
+      scope: state.scope,
+      q: state.q,
+      category: state.cat,
+      sort: state.sort,
+      limit: state.pageSize,
+      page: state.page
+    });
+    if (token != null && token !== state.token) return;
+    var list = $("userList");
+    if (!list) return;
+    var items = data.items || [];
+    var total = num(data.total);
+    var pages = Math.max(1, num(data.pages));
+    if (state.page > pages) state.page = pages;
+    var count = $("userCount");
+    if (count) {
+      count.textContent = (state.scope ? ("人格：" + scopeLabel(state.scope) + " · ") : "全部人格 · ") +
+        "共 " + total + " 条" + (total ? " · 第 " + state.page + " / " + pages + " 页" : "");
     }
-    view.innerHTML = out.join("");
+    if (!items.length) {
+      list.innerHTML = '<div class="empty"><strong>没有匹配的关系档案</strong>' +
+        "换个搜索词，或者点「新建档案」直接给一个 QQ 设置关系。<br>也可以在「关系库」挑一条，现场拼好再保存。</div>";
+      renderUserPager(pages, total);
+      return;
+    }
+    var out = ['<div class="grid two">'];
+    items.forEach(function (row, index) {
+      var traits = (row.traits || []).slice(0, 3);
+      var dials = "距离" + (row.distance || "有界") + " · 张力" + (row.tension || "稳") +
+        " · 主动" + (row.initiative || "中") + " · 占有" + (row.possessiveness || "中");
+      out.push('<div class="card user-card" style="--i:' + Math.min(index, 12) + '" data-action="open-user" data-scope="' +
+        esc(row.scope) + '" data-uid="' + esc(row.uid) + '">');
+      out.push('<div class="row between"><span class="uid">QQ ' + esc(row.uid) + "</span>" +
+        '<span class="chip ' + (row.expired ? "bad" : "accent") + '">' + esc(row.scope_name || scopeLabel(row.scope)) + "</span></div>");
+      out.push('<div class="rel">' + esc(row.relation || "") + "</div>");
+      out.push('<div class="row" style="margin-top:6px">' +
+        '<span class="chip">' + esc(row.category || "自定义") + "</span>" +
+        (row.roleplay ? '<span class="chip warm">演绎向</span>' : "") +
+        (row.has_public ? '<span class="chip">有公开层</span>' : "") +
+        (row.expired ? '<span class="chip bad">已过期</span>' : "") +
+        (row.note ? '<span class="chip">备注 ' + esc(row.note) + "</span>" : "") +
+        "</div>");
+      if (traits.length) out.push('<div class="row" style="margin-top:6px">' + chips(traits) + "</div>");
+      out.push('<div class="meta">' + esc(dials) + " · 好感 " + num(row.affection) + "</div>");
+      out.push('<div class="preview">' + esc(row.core || "") + "</div>");
+      out.push("</div>");
+    });
+    out.push("</div>");
+    list.innerHTML = out.join("");
+    renderUserPager(pages, total);
+  }
+
+  function renderUserPager(pages, total) {
+    var box = $("userPager");
+    if (!box) return;
+    if (pages <= 1) {
+      box.innerHTML = "";
+      return;
+    }
+    var cur = Math.min(Math.max(1, state.page), pages);
+    box.innerHTML = '<button class="btn quiet sm" type="button" data-action="users-page" data-page="' + (cur - 1) + '"' +
+      (cur <= 1 ? " disabled" : "") + '>上一页</button>' +
+      '<span class="faint small">第 ' + cur + " / " + pages + " 页 · 共 " + total + " 条</span>" +
+      '<button class="btn quiet sm" type="button" data-action="users-page" data-page="' + (cur + 1) + '"' +
+      (cur >= pages ? " disabled" : "") + '>下一页</button>';
   }
 
   /* ---------------- 单个用户 ---------------- */
@@ -650,7 +827,6 @@
     if (!state.uid) {
       var listing = await api("users", { scope: state.scope, limit: 12 });
       if (token !== state.token) return;
-      var view = $("view");
       var out = ['<div class="card" style="--i:0"><div class="section-title"><h2>选一个用户</h2>' +
         '<span class="hint">先点开，再改档案</span></div><div class="grid two">'];
       if (!(listing.items || []).length) {
@@ -666,7 +842,7 @@
         });
       }
       out.push("</div></div>");
-      view.innerHTML = out.join("");
+      setHtml(out.join(""));
       return;
     }
     var data = await api("user", { scope: state.scope, uid: state.uid });
@@ -676,18 +852,19 @@
     state.draftNote = data.note || "";
     state.publicInGroup = !!data.use_public_in_group;
     state.detailTab = "private";
+    clearDirty();
     renderUserPage(data);
   }
 
   function renderUserPage(data) {
     var profile = state.draft || normalizeDraft(data.private || {});
-    var view = $("view");
     var out = [];
     out.push('<div class="card" style="--i:0"><div class="row between">');
     out.push('<div><div class="row"><button class="btn quiet sm" type="button" data-go="users">返回</button>' +
       '<span class="chip accent">' + esc(scopeLabel(data.scope)) + "</span>" +
       '<span class="chip mono">QQ ' + esc(data.uid) + "</span>" +
-      (data.expired ? '<span class="chip bad">已过期</span>' : "") + "</div>" +
+      (data.expired ? '<span class="chip bad">已过期</span>' : "") +
+      '<span class="chip warn" id="dirtyChip" hidden>未保存</span></div>' +
       '<div class="card-title" style="margin-top:8px;font-size:22px">' + esc(profile.primary || "未命名") + "</div>" +
       '<div class="card-sub">' + esc(data.relation_label || "") + " · " + esc(data.src_text || "") +
       (data.legacy_from ? " · 来自旧 BOT " + esc(data.legacy_from) : "") + "</div></div>");
@@ -709,14 +886,33 @@
       out.push('<div class="faint small">还没有变更。保存一次档案就会记一条。</div>');
     } else {
       out.push('<div class="timeline">');
-      data.history.slice(0, 20).forEach(function (row) {
-        out.push('<div class="event"><span class="time">' + esc(row.at_text || "—") + "</span>" +
+      data.history.slice(0, 20).forEach(function (row, index) {
+        out.push('<div class="event" style="animation-delay:' + Math.min(index, 10) * 25 + 'ms"><span class="time">' +
+          esc(row.at_text || "—") + "</span>" +
           '<span class="what">' + esc((row.from || "（无）") + " → " + (row.to || "（无）")) +
           (row.by_text ? " · " + esc(row.by_text) : "") + (row.note ? " · " + esc(row.note) : "") + "</span></div>");
       });
       out.push("</div>");
     }
     out.push("</div>");
+
+    out.push('<div class="card" style="--i:3"><div class="section-title"><h2>群覆盖</h2><span class="hint">' +
+      ((data.groups || []).length) + ' 条</span></div>');
+    if (!(data.groups || []).length) {
+      out.push('<div class="faint small">没有群覆盖。开了 separate_group_relation 后，可以在这里给某个群单独设关系。</div>');
+    } else {
+      data.groups.forEach(function (group) {
+        out.push('<div class="group-row"><span class="small wrap">' + esc(group.umo) +
+          ' <span class="faint">→</span> ' + esc(group.relation) + "</span>" +
+          '<button class="btn quiet sm" type="button" data-action="clear-group" data-umo="' + esc(group.umo) + '">清除</button></div>');
+      });
+    }
+    out.push('<div class="inline" style="margin-top:10px">' +
+      '<input class="input grow" id="groupUmo" placeholder="群会话标识，如 aiocqhttp:GroupMessage:123456" autocomplete="off">' +
+      '<input class="input" id="groupRel" list="relOptionsGroup" placeholder="群内关系" style="max-width:130px" autocomplete="off">' +
+      '<datalist id="relOptionsGroup">' + presetOptionsHtml() + "</datalist>" +
+      '<button class="btn sm" type="button" data-action="add-group">添加</button></div>' +
+      '<div class="faint tiny" style="margin-top:6px">群覆盖优先于公开/私下层；需要先在插件配置打开 separate_group_relation。</div></div>');
     out.push("</div>");
 
     out.push('<div class="stack">');
@@ -729,18 +925,33 @@
     out.push('<span class="k">最近</span><span class="v">' + esc(data.last_text || "—") + "</span>");
     out.push('<span class="k">认得</span><span class="v">' + esc(data.first_text || "—") + "</span>");
     out.push('<span class="k">公开层</span><span class="v">' + (data.public && data.public.primary ? "有 · " + esc(data.public.primary) : "未建") + "</span>");
-    out.push("</div>");
-    if ((data.groups || []).length) {
-      out.push('<div class="divider"></div><div class="faint tiny">群覆盖</div><div class="chips" style="margin-top:6px">');
-      data.groups.forEach(function (group) {
-        out.push('<span class="chip">' + esc(group.umo) + " → " + esc(group.relation) + "</span>");
+    out.push("</div></div>");
+
+    var trend = data.trend || [];
+    var trendMax = 1;
+    var trendSum = 0;
+    trend.forEach(function (row) {
+      trendMax = Math.max(trendMax, num(row.count));
+      trendSum += num(row.count);
+    });
+    out.push('<div class="card" style="--i:3"><div class="section-title"><h2>近 14 天互动</h2><span class="hint">' +
+      trendSum + ' 句</span></div>');
+    if (!trend.length) {
+      out.push('<div class="faint small">还没有互动记录。</div>');
+    } else {
+      out.push('<div class="trend">');
+      trend.forEach(function (row, index) {
+        var h = Math.max(4, Math.round(num(row.count) / trendMax * 100));
+        out.push('<i style="--h:' + h + '%;--i:' + index + '" title="' + esc(row.date) + "：" + num(row.count) + ' 句"></i>');
       });
       out.push("</div>");
+      out.push('<div class="row between faint tiny" style="margin-top:6px"><span>' +
+        esc(trend[0].date || "") + "</span><span>" + esc(trend[trend.length - 1].date || "") + "</span></div>");
     }
     out.push("</div>");
     out.push("</div>");
     out.push("</div>");
-    view.innerHTML = out.join("");
+    setHtml(out.join(""));
     renderUserEditor();
     var preview = $("hintPreview");
     if (preview) {
@@ -748,6 +959,7 @@
         ? (data.hint_public || "公开层还没建；保存一次就有了。")
         : (data.hint_preview || "");
     }
+    updateDirtyUi();
   }
 
   function renderUserEditor() {
@@ -762,6 +974,7 @@
     });
     var previewState = $("previewState");
     if (previewState) previewState.textContent = state.detailTab === "private" ? "私下层" : "公开层";
+    updateDirtyUi();
   }
 
   function editorHtml(profile, opts) {
@@ -772,13 +985,13 @@
       '<input class="input grow" list="relOptions" data-input="relation" data-target="' + target + '" value="' +
       esc(draft.primary) + '" placeholder="恋人 / 朋友 / 病娇 / 自己编一个">' +
       '<button class="btn quiet sm" type="button" data-action="apply-preset" data-target="' + target + '">套用预设</button>' +
-      "</div><datalist id=\"relOptions\">" +
+      '</div><datalist id="relOptions">' +
       (state.presets.items || []).map(function (item) { return '<option value="' + esc(item.name) + '"></option>'; }).join("") +
-      "</datalist><div class=\"help\">改主关系会重新套预设；想保留现在的细节，先用「套用预设」再改。</div></div>");
+      '</datalist><div class="help">改主关系会重新套预设；想保留现在的细节，先用「套用预设」再改。</div></div>');
 
     out.push('<div class="field"><label>性情</label><div class="stack" style="gap:7px">');
     ((state.presets && state.presets.trait_groups) || []).forEach(function (group) {
-      out.push('<div class="row"><span class="faint tiny" style="width:34px">' + esc(group.name) + "</span><div class=\"chips\">");
+      out.push('<div class="row"><span class="faint tiny" style="width:34px">' + esc(group.name) + '</span><div class="chips">');
       (group.items || []).forEach(function (value) {
         var on = draft.traits.indexOf(value) >= 0;
         out.push('<span class="chip click' + (on ? " on" : "") + '" data-action="toggle-chip" data-target="' + target +
@@ -813,7 +1026,7 @@
     out.push('<div class="field"><label>关系核心</label>' +
       '<textarea class="textarea" maxlength="40" data-input="core" data-target="' + target + '" placeholder="谁是谁的什么人；只写关系事实，不写语气和动作">' +
       esc(draft.core) + "</textarea>" +
-      '<div class="help"><span data-count="core">' + draft.core.length + "</span> / 40 字。只写“是什么”，不写“会怎么做”。</div></div>");
+      '<div class="help"><span data-core-count="core">' + draft.core.length + "</span> / 40 字。只写“是什么”，不写“会怎么做”。</div></div>");
 
     if (opts.note) {
       out.push('<div class="field"><label>备注</label>' +
@@ -860,20 +1073,26 @@
       state.composerUid = state.libraryUsers[0].uid;
     }
     var cats = (state.presets.categories || []);
-    var view = $("view");
     var out = [];
     out.push('<div class="split wide">');
     out.push('<div class="stack">');
-    out.push('<div class="card filters" style="--i:0">' +
+    out.push('<div class="card filters-wrap" style="--i:0">' +
+      '<div class="filters">' +
       '<label class="field grow"><span class="faint tiny">搜预设</span>' +
-      '<input class="input" id="libQ" value="' + esc(state.libraryQ) + '" placeholder="病娇 / 同事 / 猫 / 关键词"></label>' +
+      '<input class="input" id="libQ" value="' + esc(state.libraryQ) + '" placeholder="病娇 / 同事 / 猫 / 关键词" autocomplete="off"></label>' +
       '<label class="field"><span class="faint tiny">分类</span><select class="select" id="libCat">' +
       '<option value="">全部分类</option>' +
       cats.map(function (item) {
         return '<option value="' + esc(item.name) + '"' + (state.libraryCat === item.name ? " selected" : "") + ">" +
           esc(item.name) + "（" + num(item.count) + "）</option>";
       }).join("") + "</select></label>" +
-      '<div class="field"><span class="faint tiny">结果</span><span class="chip" id="libCount">—</span></div></div>');
+      '<div class="field"><span class="faint tiny">结果</span><span class="chip" id="libCount">—</span></div></div>' +
+      '<div class="chips" style="margin-top:10px">' +
+      '<span class="chip click' + (state.libraryCat === "" ? " on" : "") + '" data-action="lib-cat" data-cat="">全部</span>' +
+      cats.map(function (item) {
+        return '<span class="chip click' + (state.libraryCat === item.name ? " on" : "") + '" data-action="lib-cat" data-cat="' +
+          esc(item.name) + '">' + esc(item.name) + " " + num(item.count) + "</span>";
+      }).join("") + "</div></div>");
     out.push('<div class="card" style="--i:1"><div class="section-title"><h2>关系库</h2>' +
       '<span class="hint">点一张卡片，放到右边组合器</span></div><div class="preset-grid" id="libGrid"></div></div>');
     out.push("</div>");
@@ -884,7 +1103,7 @@
       '<div class="preview" id="composerPreview"></div>' +
       '<div class="faint tiny" style="margin-top:7px">保存后会写到目标用户的人格作用域；不改预设表。</div></div>');
     out.push("</aside></div>");
-    view.innerHTML = out.join("");
+    setHtml(out.join(""));
     renderLibraryGrid();
     renderComposer();
     refreshPreview("composer", true);
@@ -907,8 +1126,9 @@
       grid.innerHTML = '<div class="empty" style="grid-column:1/-1">没有匹配的预设。</div>';
       return;
     }
-    grid.innerHTML = items.map(function (item) {
-      return '<div class="card preset-card" data-action="pick-preset" data-name="' + esc(item.name) + '">' +
+    grid.innerHTML = items.map(function (item, index) {
+      return '<div class="card preset-card' + (state.pickedPreset === item.name ? " on" : "") +
+        '" style="--i:' + Math.min(index, 16) + '" data-action="pick-preset" data-name="' + esc(item.name) + '">' +
         '<div class="row between"><span class="name">' + esc(item.name) + "</span>" +
         '<span class="cat">' + esc(item.category) + "</span></div>" +
         '<div class="traits">' + chips((item.traits || []).slice(0, 3)) + "</div>" +
@@ -948,7 +1168,6 @@
   async function renderLegacy(token) {
     var data = await api("legacy");
     if (token !== state.token) return;
-    var view = $("view");
     var out = [];
     out.push('<div class="card" style="--i:0"><div class="section-title"><h2>旧 BOT 桶</h2>' +
       '<span class="hint">只复制，不删除</span></div>' +
@@ -959,7 +1178,7 @@
     if (!(data.items || []).length) {
       out.push('<div class="empty" style="margin-top:12px"><strong>没有旧 BOT 桶</strong>' +
         "这是新装或已经全部迁移过的情况；不需要再做什么。</div>");
-      view.innerHTML = out.join("");
+      setHtml(out.join(""));
       return;
     }
 
@@ -976,12 +1195,12 @@
         out.push('<div class="legacy-row"><div><div class="who">QQ ' + esc(row.uid) + "</div>" +
           '<div class="small">' + esc(row.relation) + (row.note ? " · 备注 " + esc(row.note) : "") + "</div></div>" +
           '<span class="faint tiny">' + (row.at ? fmtTime(row.at) : "时间未知") + "</span>" +
-          '<button class="btn quiet sm" type="button" data-action="copy-legacy-row" data-bot="' + esc(bot) +
+          '<button class="btn quiet sm" type="button" data-action="copy-legacy-row" data-bot="' + esc(row.bot) +
           '" data-uid="' + esc(row.uid) + '">复制</button></div>');
       });
       out.push("</div>");
     });
-    view.innerHTML = out.join("");
+    setHtml(out.join(""));
   }
 
   /* ---------------- 注入预览 ---------------- */
@@ -1022,6 +1241,10 @@
       var result = await api("preview", {}, { profile: profile, note: note, layer: layer, scope: scope, uid: uid });
       if (token !== state.previewToken) return;
       box.textContent = result.text || "（没有生成内容）";
+      box.classList.remove("flash");
+      void box.offsetWidth;
+      box.classList.add("flash");
+      setTimeout(function () { box.classList.remove("flash"); }, 500);
     } catch (error) {
       if (token !== state.previewToken) return;
       box.textContent = "预览失败：" + (error && error.message ? error.message : error);
@@ -1037,10 +1260,6 @@
       return;
     }
     var layer = state.detailTab;
-    if (layer === "public" && !profile.primary) {
-      toast("公开层还没有内容", true);
-      return;
-    }
     try {
       var result = await api("profile/save", {}, {
         scope: state.scope,
@@ -1054,6 +1273,7 @@
         banner("没写进磁盘，检查 AstrBot 日志里的保存失败信息。", "warn");
         return;
       }
+      clearDirty();
       toast("已保存" + (layer === "public" ? "公开层" : "私下层"));
       await reloadUser();
     } catch (error) {
@@ -1061,13 +1281,16 @@
     }
   }
 
-  async function reloadUser() {
+  async function reloadUser(preserveDraft) {
     if (!state.scope || !state.uid) return;
     var data = await api("user", { scope: state.scope, uid: state.uid });
     state.detail = data;
-    state.draft = normalizeDraft(data.private || {});
-    state.draftNote = data.note || "";
-    state.publicInGroup = !!data.use_public_in_group;
+    if (!preserveDraft) {
+      state.draft = normalizeDraft(data.private || {});
+      state.draftNote = data.note || "";
+      state.publicInGroup = !!data.use_public_in_group;
+      clearDirty();
+    }
     renderUserPage(data);
   }
 
@@ -1077,6 +1300,7 @@
     try {
       await api("clear", {}, { scope: state.scope, uid: state.uid });
       toast("已清除");
+      clearDirty();
       state.uid = "";
       state.view = "users";
       renderNav();
@@ -1146,6 +1370,7 @@
       scopeSelect.addEventListener("change", function () {
         state.scope = scopeSelect.value;
         state.uid = "";
+        state.page = 1;
         if (state.view === "user") state.view = "users";
         if (state.view === "library") {
           if (state.libraryUsers.length) {
@@ -1172,6 +1397,40 @@
         }
       });
     }
+    var themeBtn = $("btnTheme");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", function () {
+        applyTheme(state.theme === "paper" ? "mist" : "paper");
+      });
+    }
+    var modal = $("modal");
+    if (modal) {
+      modal.addEventListener("click", function (event) {
+        if (event.target === modal) closeModal();
+      });
+    }
+    var modalClose = $("modalClose");
+    if (modalClose) modalClose.addEventListener("click", closeModal);
+    var modalCopy = $("modalCopy");
+    if (modalCopy) {
+      modalCopy.addEventListener("click", function () {
+        var body = $("modalBody");
+        var text = body ? body.textContent : "";
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { toast("已复制"); }, function () { toast("复制失败", true); });
+        } else {
+          toast("当前环境不支持剪贴板", true);
+        }
+      });
+    }
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeModal();
+    });
+    window.addEventListener("beforeunload", function (event) {
+      if (!state.dirty) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
     var view = $("view");
     if (view) {
       view.addEventListener("click", onClick);
@@ -1188,7 +1447,9 @@
     if (action === "tab") {
       var tab = node.getAttribute("data-tab");
       if (tab === state.detailTab) return;
+      if (state.dirty && !window.confirm("当前草稿还没保存，切换会丢掉改动，继续吗？")) return;
       state.detailTab = tab;
+      clearDirty();
       if (state.detail) {
         var source = tab === "public"
           ? (state.detail.public && state.detail.public.primary ? state.detail.public : state.detail.private)
@@ -1202,6 +1463,28 @@
       renderUserPage(state.detail);
       return;
     }
+    if (action === "toggle-new-user") {
+      var panel = $("newUserPanel");
+      if (panel) {
+        panel.hidden = !panel.hidden;
+        if (!panel.hidden) {
+          var firstInput = panel.querySelector('[name="uid"]');
+          if (firstInput) firstInput.focus();
+        }
+      }
+      return;
+    }
+    if (action === "users-page") {
+      state.page = Math.max(1, num(node.getAttribute("data-page")));
+      try {
+        await loadUserList();
+      } catch (error) {
+        toast("读取失败：" + (error && error.message ? error.message : error), true);
+      }
+      var list = $("userList");
+      if (list && list.scrollIntoView) list.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+      return;
+    }
     if (action === "toggle-chip") {
       var target = node.getAttribute("data-target") === "composer" ? "composer" : "user";
       var field = node.getAttribute("data-field");
@@ -1209,18 +1492,19 @@
       var profile = target === "composer" ? state.composer : state.draft;
       if (!profile) return;
       var max = field === "traits" ? 3 : 2;
-      var list = (profile[field] || []).slice();
-      var index = list.indexOf(value);
-      if (index >= 0) list.splice(index, 1);
-      else if (list.length >= max) {
+      var list2 = (profile[field] || []).slice();
+      var index = list2.indexOf(value);
+      if (index >= 0) list2.splice(index, 1);
+      else if (list2.length >= max) {
         toast(field === "traits" ? "性情最多 3 个" : "设定最多 2 个", true);
         return;
-      } else list.push(value);
-      profile[field] = list;
+      } else list2.push(value);
+      profile[field] = list2;
       if (target === "composer") {
         renderComposer();
         refreshPreview("composer", false);
       } else {
+        markDirty();
         renderUserEditor();
         refreshPreview("user", false);
       }
@@ -1233,7 +1517,10 @@
       if (dialTarget === "composer" && state.composer) state.composer[key] = dialValue;
       else if (state.draft) state.draft[key] = dialValue;
       if (dialTarget === "composer") renderComposer();
-      else renderUserEditor();
+      else {
+        markDirty();
+        renderUserEditor();
+      }
       refreshPreview(dialTarget, false);
       return;
     }
@@ -1249,7 +1536,10 @@
       }
       var next = normalizeDraft(preset);
       if (presetTarget === "composer") state.composer = next;
-      else state.draft = next;
+      else {
+        state.draft = next;
+        markDirty();
+      }
       if (presetTarget === "composer") renderComposer();
       else renderUserEditor();
       refreshPreview(presetTarget, false);
@@ -1264,6 +1554,7 @@
         var layer = state.detailTab;
         state.draft = normalizeDraft((state.detail[layer] && state.detail[layer].primary) ? state.detail[layer] : state.detail.private);
         state.draftNote = state.detail.note || "";
+        clearDirty();
         renderUserPage(state.detail);
       }
       return;
@@ -1272,6 +1563,7 @@
       if (state.detail && state.detail.private) {
         state.draft = normalizeDraft(state.detail.private);
         state.detailTab = "public";
+        markDirty();
         renderUserPage(state.detail);
         toast("已复制到公开草稿，确认后点保存");
       }
@@ -1281,9 +1573,41 @@
       await clearUserProfile();
       return;
     }
+    if (action === "add-group") {
+      var umoInput = $("groupUmo");
+      var relInput = $("groupRel");
+      var umo = umoInput ? umoInput.value.trim() : "";
+      var rel = relInput ? relInput.value.trim() : "";
+      if (!umo || !rel) {
+        toast("填群会话标识和关系名", true);
+        return;
+      }
+      try {
+        var gRes = await api("group-set", {}, { scope: state.scope, umo: umo, uid: state.uid, relation: rel });
+        toast(gRes.saved ? "已设置群覆盖" : "没写进磁盘，检查日志", !gRes.saved);
+        await reloadUser(true);
+      } catch (error) {
+        toast("保存失败：" + (error && error.message ? error.message : error), true);
+      }
+      return;
+    }
+    if (action === "clear-group") {
+      var umoClear = node.getAttribute("data-umo") || "";
+      if (!umoClear) return;
+      try {
+        var cRes = await api("group-set", {}, { scope: state.scope, umo: umoClear, uid: state.uid, relation: "" });
+        toast(cRes.saved ? "已清除群覆盖" : "没写进磁盘，检查日志", !cRes.saved);
+        await reloadUser(true);
+      } catch (error) {
+        toast("清除失败：" + (error && error.message ? error.message : error), true);
+      }
+      return;
+    }
     if (action === "use-scope") {
+      if (state.view === "user" && !confirmLeaveDirty()) return;
       state.scope = node.getAttribute("data-scope") || "";
       state.uid = "";
+      state.page = 1;
       state.view = "users";
       fillScopeSelect();
       renderNav();
@@ -1291,6 +1615,7 @@
       return;
     }
     if (action === "open-user") {
+      if (state.view === "user" && !confirmLeaveDirty()) return;
       state.scope = node.getAttribute("data-scope") || state.scope;
       state.uid = node.getAttribute("data-uid") || "";
       state.view = "user";
@@ -1304,10 +1629,23 @@
       var picked = presetByName(presetName);
       if (picked) {
         state.composer = normalizeDraft(picked);
+        state.pickedPreset = presetName;
         renderComposer();
+        renderLibraryGrid();
         refreshPreview("composer", false);
         toast("已放入组合器");
       }
+      return;
+    }
+    if (action === "lib-cat") {
+      state.libraryCat = node.getAttribute("data-cat") || "";
+      var sel = $("libCat");
+      if (sel) sel.value = state.libraryCat;
+      var chipsNodes = document.querySelectorAll('[data-action="lib-cat"]');
+      Array.prototype.forEach.call(chipsNodes, function (chip) {
+        chip.classList.toggle("on", (chip.getAttribute("data-cat") || "") === state.libraryCat);
+      });
+      renderLibraryGrid();
       return;
     }
     if (action === "composer-save") {
@@ -1317,7 +1655,9 @@
     if (action === "composer-reset") {
       state.composer = normalizeDraft((state.presets.items || [])[0] || blankProfile(""));
       state.composerNote = "";
+      state.pickedPreset = "";
       renderComposer();
+      renderLibraryGrid();
       refreshPreview("composer", true);
       return;
     }
@@ -1339,6 +1679,15 @@
       }
       return;
     }
+    if (action === "export-preview") {
+      try {
+        var previewRes = await api("export/preview");
+        openModal("导出预览（humanoid.contract/1）", JSON.stringify(previewRes.payload || {}, null, 2));
+      } catch (error) {
+        toast("预览失败：" + (error && error.message ? error.message : error), true);
+      }
+      return;
+    }
   }
 
   function onInput(event) {
@@ -1346,6 +1695,17 @@
     if (target && target.id === "libQ") {
       state.libraryQ = target.value || "";
       renderLibraryGrid();
+      return;
+    }
+    if (target && target.id === "userSearch") {
+      state.q = target.value || "";
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(function () {
+        state.page = 1;
+        loadUserList().catch(function (error) {
+          toast("读取失败：" + (error && error.message ? error.message : error), true);
+        });
+      }, 260);
       return;
     }
     var input = target && target.closest ? target.closest("[data-input]") : null;
@@ -1362,8 +1722,9 @@
         else profile[kind] = input.value;
       }
     }
+    if (which === "user") markDirty();
     if (kind === "core") {
-      var counter = document.querySelector('[data-count="core"]');
+      var counter = document.querySelector('[data-core-count="core"]');
       if (counter) counter.textContent = String(input.value.length);
     }
     schedulePreview(which);
@@ -1373,8 +1734,30 @@
     var target = event.target;
     if (target && target.id === "libCat") {
       state.libraryCat = target.value || "";
+      var chipsNodes = document.querySelectorAll('[data-action="lib-cat"]');
+      Array.prototype.forEach.call(chipsNodes, function (chip) {
+        chip.classList.toggle("on", (chip.getAttribute("data-cat") || "") === state.libraryCat);
+      });
       renderLibraryGrid();
       return;
+    }
+    if (target && target.closest && target.closest("#userFilters")) {
+      if (target.name === "category") {
+        state.cat = target.value || "";
+        state.page = 1;
+        loadUserList().catch(function (error) {
+          toast("读取失败：" + (error && error.message ? error.message : error), true);
+        });
+        return;
+      }
+      if (target.name === "sort") {
+        state.sort = target.value || "recent";
+        state.page = 1;
+        loadUserList().catch(function (error) {
+          toast("读取失败：" + (error && error.message ? error.message : error), true);
+        });
+        return;
+      }
     }
     if (target && target.id === "composerTarget") {
       var parts = String(target.value || "").split("|");
@@ -1385,12 +1768,49 @@
     }
     if (target && target.getAttribute && target.getAttribute("data-role") === "public-group") {
       state.publicInGroup = !!target.checked;
+      markDirty();
       return;
     }
   }
 
-  function onSubmit(event) {
+  async function onSubmit(event) {
     var form = event.target;
+    if (form && form.id === "newUserForm") {
+      event.preventDefault();
+      var uid = (form.querySelector('[name="uid"]') || {}).value || "";
+      var relation = (form.querySelector('[name="relation"]') || {}).value || "";
+      var note = (form.querySelector('[name="note"]') || {}).value || "";
+      uid = uid.trim();
+      relation = relation.trim();
+      note = note.trim();
+      var scope = state.scope || (scopeList()[0] && scopeList()[0].key) || "";
+      if (!scope) {
+        toast("先在右上角选一个人格", true);
+        return;
+      }
+      if (!uid) {
+        toast("填一个 QQ 号", true);
+        return;
+      }
+      if (!relation) {
+        toast("填一个关系名", true);
+        return;
+      }
+      try {
+        var res = await api("set", {}, { scope: scope, uid: uid, relation: relation, note: note });
+        toast(res.saved ? "已写入 QQ " + uid + " · " + scopeLabel(scope) : "没写进磁盘，检查日志", !res.saved);
+        if (res.saved) {
+          form.reset();
+          var panel = $("newUserPanel");
+          if (panel) panel.hidden = true;
+          state.page = 1;
+          await loadUserList();
+        }
+      } catch (error) {
+        toast("保存失败：" + (error && error.message ? error.message : error), true);
+      }
+      return;
+    }
     if (!form || form.id !== "userFilters") return;
     event.preventDefault();
     var q = form.querySelector('[name="q"]');
@@ -1399,7 +1819,12 @@
     state.q = q ? q.value.trim() : "";
     state.cat = category ? category.value : "";
     state.sort = sort ? sort.value : "recent";
-    route();
+    state.page = 1;
+    try {
+      await loadUserList();
+    } catch (error) {
+      toast("读取失败：" + (error && error.message ? error.message : error), true);
+    }
   }
 
   startBoot();

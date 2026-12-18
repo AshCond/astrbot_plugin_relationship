@@ -2,7 +2,7 @@ name: astrbot_plugin_relation_tag
 display_name: 关系档案
 short_desc: 说一句你们是什么关系，下一句 AI 就按这个关系说话
 desc: 说一句「设置关系 恋人」，下一句它就把你当恋人说话；139 种预设关系分 9 类，档案按人格分开记，主关系、性情、设定、五个刻度加一句关系核心，公开和私下两层可分开。另带一个毛玻璃网页面板：总览、人格、用户、关系库、旧数据。
-version: 3.0.8
+version: 3.1.0
 author: 娜莉灵
 repo: https://github.com/AshCond/astrbot_plugin_relation_tag
 astrbot_version: ">=4.0.0"
